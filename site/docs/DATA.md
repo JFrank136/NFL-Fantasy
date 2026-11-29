@@ -54,6 +54,32 @@ QB:      { draftsharks: 0.40, boone: 0.40, smythe: 0.20 }
 
 These are the same weights already tuned in `Draft/config/settings.yaml`'s `consensus.weights` (note the spelling difference: that file's yaml key is `smyth`, this pipeline's `source` column value is `smythe` — mapped explicitly, not automatically). If a source is missing a rank for a player, its weight is redistributed proportionally across the sources that do have one, rather than silently under-weighting the total. Result is ranked **within each position** (unlike the ROS tab's cross-position rank) ascending — lower weighted score is better.
 
+## Expert evaluation tables (`src/lib/expertEval.ts`, Expert Accuracy page)
+
+Separate schema from everything above — written by the Python pipeline's
+`expert_eval` module (shadow-mode weighting evidence), read-only here, filtered
+by `scoring` + `config_version` (`EVAL_CONFIG_VERSION`) on every query:
+
+| Table | Shape | Notes |
+|---|---|---|
+| `expert_eval_scores` | one row per (season, week, source, position, tier, metric) | `metric` is one of `edge_regret`/`rw_edge`/`pair_acc`/`coverage`/`top_unavailable`/etc.; `position='ALL'`/`tier='ALL'` rows are the pooled numbers most of the page uses, per-position/per-tier rows feed the position-edge heatmap and tier-accuracy table. |
+| `expert_eval_weights` | one row per (season, week, weight_set, source) | `weight_set` is `'six'` or `'three'` (3-expert blend); `weight` is the shadow blend share for the *next* week, `skill_mean`/`skill_sd`/`p_better` are the shrunk-toward-field skill estimate behind it. Queried with `position='ALL', tier='ALL'` — no per-position weights exist yet. |
+| `expert_eval_backtests` | one row per promotion-candidate run | `summary.comparisons` keyed `"<strategy>_vs_static3"` / `"_vs_equal6"` holds the `BacktestComparison` (mean/lo/hi/p_improve/gate) the Bottom Line card and backtest table read; only the latest `run_id LIKE 'promo-%'` row is fetched. |
+
+All three tables can exceed Supabase's 1000-row cap over a full season, so every
+query goes through `fetchAllRows` (same pattern as the ROS/trade-value tables
+above). `expertsIn()` in `expertEval.ts` is the one place that orders/dedupes
+sources for display — it's also where a 7th expert would need to be added if
+the pipeline ever adds one.
+
+**Chart components** (`src/components/ChartKit.tsx`): `EXPERT_COLORS` is a
+fixed 6-slot categorical palette (validated colorblind-safe against the site's
+dark card surface), assigned by expert key, never by rank/value. `LineChart`'s
+legend doubles as a click-to-isolate filter; `SmallMultiples` renders the same
+series as one-per-panel sparklines on a shared y-scale. `ExpertAccuracy.tsx`'s
+`HistoryChart` wraps both behind a "Lines/Compare" toggle plus a collapsible
+raw-table fallback.
+
 ## Known gaps
 
 - `in_season_ros_rankings` only has two pulls of history as of 2026-09-18 (both the same day, values identical), so Draft Sharks has no week-old baseline: every "Since last week" view involving DS (blended, DS, disagreement direction) shows "not enough history" until a week of pulls accumulates, and Expert Disagreement's direction view currently reads as "Boone moved, DS flat".
