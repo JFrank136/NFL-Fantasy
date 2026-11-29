@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import ScoringToggle from '../components/ScoringToggle'
 import type { Scoring } from '../lib/useBlendedRos'
-import { Heatmap, LineChart, StatTile, colorFor } from '../components/ChartKit'
+import { Heatmap, LineChart, SmallMultiples, StatTile, colorFor } from '../components/ChartKit'
 import {
   buildPositionEdges, buildSummary, buildUnavailable, buildTierAccuracy, edgeHistory, evidenceLabel, expertLabel, POSITION_COMPONENTS,
   TIER_LABELS, TIERS, useExpertEval, weightHistory, type BacktestComparison, type HistoryGrid,
@@ -115,6 +115,7 @@ function BottomLine({ comparisons, weeks }: { comparisons: Record<string, Backte
 function HistoryChart({
   grid, format, yFormat, caption, zeroLine,
 }: { grid: HistoryGrid; format: (n: number) => string; yFormat: (n: number) => string; caption: string; zeroLine?: boolean }) {
+  const [view, setView] = useState<'lines' | 'compare'>('lines')
   if (!grid.weeks.length) return null
   const xLabels = grid.weeks.map(w => `Wk ${w.week}`)
   const series = grid.sources.map((s, i) => ({
@@ -123,8 +124,16 @@ function HistoryChart({
   }))
   return (
     <div className="card p-3 sm:p-4 space-y-3">
-      <span className="label">{caption}</span>
-      <LineChart series={series} xLabels={xLabels} yFormat={yFormat} zeroLine={zeroLine} />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="label">{caption}</span>
+        <div className="toggle-switch">
+          <button type="button" className={`toggle-switch-option ${view === 'lines' ? 'toggle-switch-option-active' : ''}`} onClick={() => setView('lines')}>Lines</button>
+          <button type="button" className={`toggle-switch-option ${view === 'compare' ? 'toggle-switch-option-active' : ''}`} onClick={() => setView('compare')}>Compare</button>
+        </div>
+      </div>
+      {view === 'lines'
+        ? <LineChart series={series} xLabels={xLabels} yFormat={yFormat} zeroLine={zeroLine} />
+        : <SmallMultiples series={series} xLabels={xLabels} yFormat={yFormat} zeroLine={zeroLine} />}
       <details>
         <summary className="subtle text-sm cursor-pointer select-none">View as table</summary>
         <div className="mt-2">

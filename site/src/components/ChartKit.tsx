@@ -21,7 +21,11 @@ export interface LineSeries {
   points: (number | null)[]
 }
 
-/** Multi-series line chart with a crosshair tooltip. X positions are shared index ticks (xLabels). */
+/**
+ * Multi-series line chart with a crosshair tooltip. X positions are shared index ticks (xLabels).
+ * The legend doubles as a filter: click a name to fade every other series, so one trend can be
+ * traced without the rest competing for attention; click it again (or "Show all") to reset.
+ */
 export function LineChart({
   series, xLabels, yFormat = (n: number) => n.toFixed(1), height = 220, zeroLine = false,
 }: { series: LineSeries[]; xLabels: string[]; yFormat?: (n: number) => string; height?: number; zeroLine?: boolean }) {
@@ -29,6 +33,7 @@ export function LineChart({
   const H = height
   const padL = 36, padR = 20, padT = 10, padB = 24
   const [hover, setHover] = useState<number | null>(null)
+  const [active, setActive] = useState<string | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
   const n = xLabels.length
@@ -83,11 +88,16 @@ export function LineChart({
             else cur.push(`${p[0]},${p[1]}`)
           })
           if (cur.length) segs.push(cur.join(' '))
+          const dimmed = active != null && active !== s.key
+          const opacity = dimmed ? 0.15 : 1
+          const strokeWidth = active === s.key ? 3 : 2
           return (
             <g key={s.key}>
-              {segs.map((d, i) => <polyline key={i} points={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+              {segs.map((d, i) => (
+                <polyline key={i} points={d} fill="none" stroke={s.color} strokeWidth={strokeWidth} strokeLinejoin="round" strokeLinecap="round" opacity={opacity} />
+              ))}
               {hover != null && pts[hover] && (
-                <circle cx={pts[hover]![0]} cy={pts[hover]![1]} r={4} fill={s.color} stroke="var(--bg-card)" strokeWidth={2} />
+                <circle cx={pts[hover]![0]} cy={pts[hover]![1]} r={4} fill={s.color} stroke="var(--bg-card)" strokeWidth={2} opacity={opacity} />
               )}
             </g>
           )
@@ -110,8 +120,9 @@ export function LineChart({
           <span className="subtle">{xLabels[hover]}</span>
           {series.map(s => {
             const v = s.points[hover]
+            const dimmed = active != null && active !== s.key
             return (
-              <span key={s.key} className="flex items-center gap-1.5">
+              <span key={s.key} className="flex items-center gap-1.5" style={{ opacity: dimmed ? 0.4 : 1 }}>
                 <span style={{ display: 'inline-block', width: 10, height: 2, background: s.color }} />
                 <span className="font-medium">{v == null ? '—' : yFormat(v)}</span>
                 <span className="subtle">{s.label}</span>
@@ -120,14 +131,80 @@ export function LineChart({
           })}
         </div>
       )}
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+      <div className="flex flex-wrap gap-x-1 gap-y-1 text-xs items-center">
         {series.map(s => (
-          <span key={s.key} className="flex items-center gap-1.5">
+          <button
+            key={s.key} type="button" aria-pressed={active === s.key}
+            onClick={() => setActive(a => (a === s.key ? null : s.key))}
+            className="flex items-center gap-1.5 px-1.5 py-0.5 rounded-md hover:bg-white/5"
+            style={{ color: active === s.key ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: active === s.key ? 600 : 400 }}
+          >
             <span style={{ display: 'inline-block', width: 10, height: 2, background: s.color }} />
-            <span className="subtle">{s.label}</span>
-          </span>
+            {s.label}
+          </button>
         ))}
+        {active != null && (
+          <button type="button" onClick={() => setActive(null)} className="subtle px-1.5 py-0.5 rounded-md hover:bg-white/5 underline">
+            Show all
+          </button>
+        )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * One small sparkline panel per series, all sharing one y-scale so endpoint values stay
+ * directly comparable across panels (unlike LineChart's isolate mode, nothing overlaps).
+ */
+export function SmallMultiples({
+  series, xLabels, yFormat = (n: number) => n.toFixed(1), zeroLine = false,
+}: { series: LineSeries[]; xLabels: string[]; yFormat?: (n: number) => string; zeroLine?: boolean }) {
+  const w = 200, h = 90, padL = 4, padR = 4, padT = 6, padB = 6
+  const n = xLabels.length
+  const allVals = series.flatMap(s => s.points.filter((v): v is number => v != null))
+  const vMax = allVals.length ? Math.max(...allVals) : 1
+  const vMin = allVals.length ? Math.min(...allVals) : 0
+  const lo = zeroLine ? Math.min(0, vMin) : vMin
+  const hi = zeroLine ? Math.max(0, vMax) : vMax
+  const span = hi - lo || 1
+  const pad = span * 0.12
+  const yLo = lo - pad, yHi = hi + pad
+  const xAt = (i: number) => (n <= 1 ? padL : padL + (i / (n - 1)) * (w - padL - padR))
+  const yAt = (v: number) => padT + (1 - (v - yLo) / (yHi - yLo)) * (h - padT - padB)
+
+  return (
+    <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+      {series.map(s => {
+        const last = [...s.points].reverse().find(v => v != null) ?? null
+        const pts = s.points.map((v, i) => (v == null ? null : [xAt(i), yAt(v)] as const))
+        const segs: string[] = []
+        let cur: string[] = []
+        pts.forEach(p => {
+          if (p == null) { if (cur.length) { segs.push(cur.join(' ')); cur = [] } }
+          else cur.push(`${p[0]},${p[1]}`)
+        })
+        if (cur.length) segs.push(cur.join(' '))
+        const lastIdx = s.points.length - 1 - [...s.points].reverse().findIndex(v => v != null)
+        return (
+          <div key={s.key} className="rounded-lg border p-2 min-w-0" style={{ borderColor: 'var(--bg-card-border)', background: 'var(--bg-sidebar)' }}>
+            <div className="flex items-center gap-1.5 text-xs font-medium mb-1">
+              <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: s.color, flex: 'none' }} />
+              <span className="truncate">{s.label}</span>
+              <span className="subtle ml-auto">{last == null ? '—' : yFormat(last)}</span>
+            </div>
+            <svg viewBox={`0 0 ${w} ${h}`} className="w-full" style={{ height: 70 }}>
+              {zeroLine && yLo < 0 && hi > 0 && (
+                <line x1={padL} x2={w - padR} y1={yAt(0)} y2={yAt(0)} stroke="var(--bg-card-border)" strokeWidth={1} strokeDasharray="2,2" />
+              )}
+              {segs.map((d, i) => <polyline key={i} points={d} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />)}
+              {last != null && (
+                <circle cx={xAt(lastIdx)} cy={yAt(last)} r={3} fill={s.color} stroke="var(--bg-sidebar)" strokeWidth={1.5} />
+              )}
+            </svg>
+          </div>
+        )
+      })}
     </div>
   )
 }
