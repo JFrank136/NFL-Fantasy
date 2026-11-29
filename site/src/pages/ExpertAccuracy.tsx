@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import ScoringToggle from '../components/ScoringToggle'
 import type { Scoring } from '../lib/useBlendedRos'
+import { Heatmap, LineChart, StatTile, colorFor } from '../components/ChartKit'
 import {
   buildPositionEdges, buildSummary, buildUnavailable, buildTierAccuracy, edgeHistory, evidenceLabel, expertLabel, POSITION_COMPONENTS,
   TIER_LABELS, TIERS, useExpertEval, weightHistory, type BacktestComparison, type HistoryGrid,
@@ -28,12 +29,13 @@ const STRATEGY_LABELS: [string, string][] = [
   ['plus_pianowski', 'Static + Pianowski at 15% (diagnostic)'],
   ['plus_winks', 'Static + Winks at 15% (diagnostic)'],
 ]
+const STRATEGY_LABELS_MAP: Record<string, string> = Object.fromEntries(STRATEGY_LABELS)
 
-function HistoryTable({ grid, format, caption }: { grid: HistoryGrid; format: (n: number) => string; caption: string }) {
+function HistoryTable({ grid, format, caption, bare }: { grid: HistoryGrid; format: (n: number) => string; caption: string; bare?: boolean }) {
   if (!grid.weeks.length) return null
-  return (
-    <div className="card p-3 sm:p-4 space-y-2">
-      <span className="label">{caption}</span>
+  const body = (
+    <>
+      {!bare && <span className="label">{caption}</span>}
       <div className="table-wrap">
         <table className="table">
           <thead>
@@ -55,6 +57,80 @@ function HistoryTable({ grid, format, caption }: { grid: HistoryGrid; format: (n
           </tbody>
         </table>
       </div>
+    </>
+  )
+  return bare ? body : <div className="card p-3 sm:p-4 space-y-2">{body}</div>
+}
+
+const CANDIDATE_KEYS = ['anchor20dyn', 'blend50']
+
+function GlossaryCard() {
+  const terms: [string, string][] = [
+    ['Edge', "Points per week an expert's ranking beat the average (field) expert's ranking, in a standard lineup."],
+    ['Skill estimate', "An expert's edge pulled toward zero to account for how little evidence exists yet; it widens (the ± figure) when weeks are few."],
+    ['Shadow weight', "The share of the blend an expert would get if the candidate strategy went live today. Computed every week, not used by Rankings yet."],
+    ['Saved / week', 'How many more lineup points per week a candidate strategy would have scored versus the static weights Rankings uses today.'],
+    ['80% range', 'Plausible range for that saved/week number — 80% of the uncertainty falls inside it. A range that still spans zero means "too early to tell".'],
+    ['Promotion gate', 'The fixed bar a candidate must clear (in both scoring formats) before it could replace the static weights: beat the benchmark, hold up most weeks, and not have one terrible week carrying the average.'],
+  ]
+  return (
+    <details className="card p-3 sm:p-4">
+      <summary className="label cursor-pointer select-none">What these terms mean</summary>
+      <dl className="mt-2 space-y-1.5 text-sm">
+        {terms.map(([t, d]) => (
+          <div key={t} className="flex gap-2">
+            <dt className="font-medium whitespace-nowrap">{t}</dt>
+            <dd className="subtle">{d}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  )
+}
+
+function BottomLine({ comparisons, weeks }: { comparisons: Record<string, BacktestComparison>; weeks: number[] }) {
+  const candidates = CANDIDATE_KEYS.map(k => ({ key: k, c: comparisons[`${k}_vs_static3`] })).filter((x): x is { key: string; c: BacktestComparison } => !!x.c)
+  if (!candidates.length) return null
+  const passing = candidates.filter(x => x.c.gate?.pass)
+  const best = [...(passing.length ? passing : candidates)].sort((a, b) => b.c.mean - a.c.mean)[0]
+  const label = STRATEGY_LABELS_MAP[best.key] ?? best.key
+  return (
+    <div className="card p-3 sm:p-4 space-y-2">
+      <span className="label">Bottom line</span>
+      <p className="text-sm">
+        {passing.length
+          ? <>Yes — <strong>{label}</strong> clears the promotion gate, saving {signed(best.c.mean)} pts/week over today's static weights.</>
+          : <>Not yet. The best candidate, <strong>{label}</strong>, saves {signed(best.c.mean)} pts/week on average, but its 80% range ({signed(best.c.lo)} to {signed(best.c.hi)}) {best.c.lo < 0 ? 'still crosses zero' : "hasn't cleared every promotion check"} over {weeks.length} weeks of evidence.</>}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <StatTile label="Best candidate saved/wk" value={signed(best.c.mean)} tone={best.c.mean > 0 ? 'up' : best.c.mean < 0 ? 'down' : null} />
+        <StatTile label="Chance it helps" value={pct(best.c.p_improve)} />
+        <StatTile label="Clears promotion gate" value={passing.length ? 'Yes' : 'Not yet'} tone={passing.length ? 'up' : 'down'} />
+        <StatTile label="Weeks of evidence" value={`${weeks.length}`} />
+      </div>
+    </div>
+  )
+}
+
+function HistoryChart({
+  grid, format, yFormat, caption, zeroLine,
+}: { grid: HistoryGrid; format: (n: number) => string; yFormat: (n: number) => string; caption: string; zeroLine?: boolean }) {
+  if (!grid.weeks.length) return null
+  const xLabels = grid.weeks.map(w => `Wk ${w.week}`)
+  const series = grid.sources.map((s, i) => ({
+    key: s, label: expertLabel(s), color: colorFor(s, i),
+    points: grid.weeks.map(w => grid.value(s, w.season, w.week)),
+  }))
+  return (
+    <div className="card p-3 sm:p-4 space-y-3">
+      <span className="label">{caption}</span>
+      <LineChart series={series} xLabels={xLabels} yFormat={yFormat} zeroLine={zeroLine} />
+      <details>
+        <summary className="subtle text-sm cursor-pointer select-none">View as table</summary>
+        <div className="mt-2">
+          <HistoryTable grid={grid} format={format} caption="" bare />
+        </div>
+      </details>
     </div>
   )
 }
@@ -144,11 +220,14 @@ export default function ExpertAccuracy() {
             {evidenceWeeks > 0 && <> Evidence so far: {evidenceWeeks} weeks.</>}
           </p>
         </div>
+        <GlossaryCard />
       </div>
 
       {loading && <p className="subtle">Loading expert accuracy…</p>}
       {error && <p className="signal-down">Could not load: {error}</p>}
       {!loading && !error && summary.length === 0 && <p className="subtle">No evaluated weeks yet. The first results appear after a week's games are final.</p>}
+
+      {backtest && <BottomLine comparisons={backtest.summary.comparisons} weeks={backtest.summary.weeks} />}
 
       {summary.length > 0 && (
         <div className="card p-3 sm:p-4 space-y-2">
@@ -208,24 +287,18 @@ export default function ExpertAccuracy() {
       {posEdges.length > 0 && (
         <div className="card p-3 sm:p-4 space-y-2">
           <span className="label">Where each expert gains or loses (avg edge, pts/wk)</span>
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th className="sticky-col">Expert</th>{POSITION_COMPONENTS.map(p => <th key={p} className="text-right">{p === 'FLEX' ? 'Flex pick' : p}</th>)}</tr>
-              </thead>
-              <tbody>
-                {posEdges.map(r => (
-                  <tr key={r.source}>
-                    <td className="sticky-col">{expertLabel(r.source)}</td>
-                    {POSITION_COMPONENTS.map(p => {
-                      const c = r.byPos[p]
-                      return <td key={p} className={`text-right ${signClass(c?.mean ?? null)}`}>{c ? signed(c.mean) : '—'}</td>
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <p className="subtle text-sm">Green = beat the average expert at that spot; red = lost to it. Darker is a bigger edge either way.</p>
+          <Heatmap
+            rows={posEdges.map(r => r.source)}
+            cols={POSITION_COMPONENTS.map(p => (p === 'FLEX' ? 'Flex pick' : p))}
+            rowLabel={s => expertLabel(s)}
+            format={n => signed(n)}
+            value={(s, col) => {
+              const p = col === 'Flex pick' ? 'FLEX' : col
+              const r = posEdges.find(x => x.source === s)
+              return r?.byPos[p]?.mean ?? null
+            }}
+          />
           <p className="subtle text-sm">Tracked for later; position-specific weights are not used yet. Slices have less evidence than the overall number, so treat single differences cautiously.</p>
         </div>
       )}
@@ -275,8 +348,8 @@ export default function ExpertAccuracy() {
         </div>
       )}
 
-      <HistoryTable grid={weightGrid} format={n => pct(n, 1)} caption="Shadow weight by week (6 experts)" />
-      <HistoryTable grid={edgeGrid} format={n => signed(n, 1)} caption="Weekly edge vs the average expert (pts)" />
+      <HistoryChart grid={weightGrid} format={n => pct(n, 1)} yFormat={n => pct(n, 0)} caption="Shadow weight by week (6 experts)" />
+      <HistoryChart grid={edgeGrid} format={n => signed(n, 1)} yFormat={n => signed(n, 1)} caption="Weekly edge vs the average expert (pts)" zeroLine />
       <p className="subtle text-sm">
         Evaluation uses each player's last ranking before their own kickoff, excludes players confirmed out, and counts weeks (not simulated rosters) as the
         independent observations. Updated after each week's games are final; history accumulates across seasons.
