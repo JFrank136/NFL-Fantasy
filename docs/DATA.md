@@ -344,7 +344,13 @@ is a small mutable status table, one row per dataset:
   source_player_id, player_name, canonical_name, team, position, rank,
   projection, floor_proj, ceiling_proj, tier, bye, opponent`, plus `id`
   (bigserial PK) and `created_at`. Indexed on
-  `(season, week, source, scoring, canonical_name)`.
+  `(season, week, source, scoring, canonical_name)`. **Supabase-side only**:
+  rows older than 30 days are deleted by `push_to_supabase.py`'s
+  `_prune_old_rankings` after every push (added 2026-12-03, free-tier
+  storage cap) — this table is NOT the full append-only history anymore,
+  `data/processed/rankings_long.csv` is. Anything reading history beyond 30
+  days (expert_eval, future multi-season analysis) must read the CSV, not
+  this table.
 - **`in_season_trade_values`** — mirrors `TradeValueRow`: `season, week,
   source, position, pulled_at, source_url, rank, player_name,
   canonical_name, team, value_col1_label, value_col1, value_col2_label,

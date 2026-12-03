@@ -85,13 +85,23 @@ Two layers, both populated on every pull:
   `data/processed/rankings_long.csv` / `trade_values_long.csv` (append-only,
   standardized long format). This remains the source of truth and audit trail.
 - **Supabase** ("Fantasy Football" project, `tdtchffawcmkvgrccjza` — same
-  project Vampire and BigBallerLeague use) — `in_season_rankings`,
-  `in_season_trade_values`, `in_season_ros_rankings`, `in_season_pull_status`
-  tables, pushed incrementally by `scripts/push_to_supabase.py` (wired into
+  project Vampire and BigBallerLeague use, on the org's free tier: 500 MB
+  per project) — `in_season_rankings`, `in_season_trade_values`,
+  `in_season_ros_rankings`, `in_season_pull_status` tables, pushed
+  incrementally by `scripts/push_to_supabase.py` (wired into
   `scripts/scheduled_pull.ps1`, runs after every pull). A push failure doesn't
   fail the scheduled run or lose data — the local CSV already has it, and the
   next run retries from a persisted watermark
   (`data/supabase_push_state.json`). See `docs/DATA.md` for the exact schema.
+  **Retention**: `in_season_rankings` is append-only and the site only reads
+  a recent window (`RECENT_PULL_DAYS`-style cutoff in
+  `site/src/lib/useWeeklyRows.ts`/`useCurrentWeek.ts`, currently 10 days), so
+  `push_to_supabase.py` prunes anything older than 30 days after every push
+  (`_prune_old_rankings`). The full history this removes stays intact in
+  `rankings_long.csv` either way. Added 2026-12-03 after the table hit 572 MB
+  (773 MB project total) and blew past the free-tier cap; one-time cleanup
+  was `DELETE ... WHERE pulled_at < now() - interval '30 days'` + `VACUUM
+  FULL`, taking it to 243 MB.
 
 ## Expert accuracy and shadow weights
 
