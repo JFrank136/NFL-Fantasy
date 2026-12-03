@@ -9,6 +9,7 @@ import { useCurrentWeek } from '../lib/useCurrentWeek'
 import { computeFlexRanks, FLEX_POSITIONS } from '../lib/weeklyPool'
 import PlayerAvatar from '../components/PlayerAvatar'
 import ColumnPicker, { toggleInSet } from '../components/ColumnPicker'
+import { initialLastName } from '../lib/nameDisplay'
 
 // Weekly has no 'ALL' -- aggregateWeeklyRanks ranks within each position, so
 // an "ALL" view would just interleave separate position-scoped #1's (the
@@ -106,6 +107,16 @@ function sortRows<T>(
     if (as > bs) return 1 * dirMul
     return 0
   })
+}
+
+function PlayerNameCell({ playerKey, name }: { playerKey: string; name: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      <PlayerAvatar playerKey={playerKey} name={name} size={28} />
+      <span className="hidden sm:inline">{name}</span>
+      <span className="sm:hidden">{initialLastName(name)}</span>
+    </span>
+  )
 }
 
 function SortableHeader({ label, columnKey, sort, onSort, right, sticky }: { label: string; columnKey: string; sort: SortState; onSort: (key: string) => void; right?: boolean; sticky?: boolean }) {
@@ -233,24 +244,23 @@ export default function Rankings() {
 
   // Overall rank only adds something once the main rank is scoped to a
   // position; Pos Rank only once weekly is showing the cross-position FLEX list.
-  const rosCols = ROS_COLUMNS.filter(c => !(c.key === 'overallRank' && pos === 'ALL') && !hiddenCols.has(c.key))
-  const weeklyCols = WEEKLY_COLUMNS.filter(c => !(c.key === 'aggregateRank' && pos !== 'FLEX') && !hiddenCols.has(c.key))
+  // A single-position filter already says what position every row is, so
+  // the Pos column is redundant there; ALL and FLEX mix positions and still
+  // need it.
+  const posColRedundant = pos !== 'ALL' && pos !== 'FLEX'
+  const rosCols = ROS_COLUMNS.filter(c => !(c.key === 'overallRank' && pos === 'ALL') && !(c.key === 'position' && posColRedundant) && !hiddenCols.has(c.key))
+  const weeklyCols = WEEKLY_COLUMNS.filter(c => !(c.key === 'aggregateRank' && pos !== 'FLEX') && !(c.key === 'position' && posColRedundant) && !hiddenCols.has(c.key))
   const rankLabel = pos === 'ALL' ? 'Rank' : `${pos} Rank`
   const labelFor = (key: string, label: string) => (key === 'displayRank' ? rankLabel : label)
   const pickable = (tab === 'ros' ? ROS_COLUMNS : WEEKLY_COLUMNS)
-    .filter(c => !c.required && !(c.key === 'overallRank' && pos === 'ALL') && !(c.key === 'aggregateRank' && pos !== 'FLEX'))
+    .filter(c => !c.required && !(c.key === 'overallRank' && pos === 'ALL') && !(c.key === 'aggregateRank' && pos !== 'FLEX') && !(c.key === 'position' && posColRedundant))
     .map(c => ({ key: c.key as string, label: c.label }))
 
   const rosCell = (r: RosDisplayRow, key: string) => {
     switch (key) {
       case 'displayRank': return r.displayRank ?? ''
       case 'overallRank': return r.overallRank ?? ''
-      case 'playerName': return (
-        <span className="flex items-center gap-2">
-          <PlayerAvatar playerKey={identityKey(r.canonicalName, r.position)} name={r.playerName} size={28} />
-          {r.playerName}
-        </span>
-      )
+      case 'playerName': return <PlayerNameCell playerKey={identityKey(r.canonicalName, r.position)} name={r.playerName} />
       case 'position': return r.position
       case 'team': return r.team ?? ''
       case 'blendedValue': return r.blendedValue != null ? Math.round(r.blendedValue) : ''
@@ -268,12 +278,7 @@ export default function Rankings() {
     switch (key) {
       case 'displayRank': return r.displayRank ?? ''
       case 'aggregateRank': return r.aggregateRank ?? ''
-      case 'playerName': return (
-        <span className="flex items-center gap-2">
-          <PlayerAvatar playerKey={identityKey(r.canonicalName, r.position)} name={r.playerName} size={28} />
-          {r.playerName}
-        </span>
-      )
+      case 'playerName': return <PlayerNameCell playerKey={identityKey(r.canonicalName, r.position)} name={r.playerName} />
       case 'position': return r.position
       case 'team': return r.team ?? ''
       case 'opponent': return r.opponent ?? ''

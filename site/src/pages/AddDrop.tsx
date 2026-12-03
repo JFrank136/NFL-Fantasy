@@ -9,6 +9,7 @@ import type { Scoring } from '../lib/useBlendedRos'
 import { buildWeeklyPool } from '../lib/weeklyPool'
 import { formatCell, round1, type ComparisonPlayer } from '../lib/playerComparison'
 import { addDropRows, analyzeAddDrop } from '../lib/addDrop'
+import { lastNameOnly } from '../lib/nameDisplay'
 
 const MAX_PER_LIST = 5
 
@@ -108,7 +109,8 @@ export default function AddDrop() {
               avatar: <PlayerAvatar playerKey={p.key} name={p.playerName} size={28} />,
               header: (
                 <span>
-                  <span className="cmp-name">{p.playerName}</span>{' '}
+                  <span className="cmp-name hidden sm:inline">{p.playerName}</span>
+                  <span className="cmp-name sm:hidden">{lastNameOnly(p.playerName)}</span>{' '}
                   <button
                     className="subtle"
                     style={{ cursor: 'pointer' }}

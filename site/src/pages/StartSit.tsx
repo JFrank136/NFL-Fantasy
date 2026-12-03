@@ -9,6 +9,7 @@ import type { Scoring } from '../lib/useBlendedRos'
 import { buildWeeklyPool, type WeeklyPlayer } from '../lib/weeklyPool'
 import { formatCell } from '../lib/playerComparison'
 import { recommendStartSit, startSitRows } from '../lib/startSit'
+import { lastNameOnly } from '../lib/nameDisplay'
 
 const MIN_PLAYERS = 2
 const MAX_PLAYERS = 5
@@ -92,7 +93,8 @@ export default function StartSit() {
               avatar: <PlayerAvatar playerKey={p.key} name={p.playerName} size={28} />,
               header: (
                 <span>
-                  <span className="cmp-name">{p.playerName}</span>{' '}
+                  <span className="cmp-name hidden sm:inline">{p.playerName}</span>
+                  <span className="cmp-name sm:hidden">{lastNameOnly(p.playerName)}</span>{' '}
                   <button
                     className="subtle"
                     style={{ cursor: 'pointer' }}

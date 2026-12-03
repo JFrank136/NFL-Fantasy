@@ -153,8 +153,14 @@ body {
     max-width: 72px;
   }
 }
-.cmp-name {
-  @apply inline-block truncate align-bottom;
+/* @layer components places this before Tailwind's utilities layer, so a
+   sibling "hidden sm:inline" / "sm:hidden" utility on the same element can
+   still win -- without it, this unconditional "inline-block" comes later in
+   the stylesheet than "hidden" and overrides it regardless of breakpoint. */
+@layer components {
+  .cmp-name {
+    @apply inline-block truncate align-bottom;
+  }
 }
 .badge {
   @apply inline-flex items-center px-2 py-0.5 rounded-md text-xs border;
