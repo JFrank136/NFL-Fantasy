@@ -176,6 +176,31 @@ def test_fetch_raises_when_table_has_no_data_rows():
         fetch_position_trade_values("RB", url, session=session)
 
 
+NEW_SLUG_AUTHOR_PAGE_HTML = """
+<a href="/fantasy/article/fantasy-football-justin-boones-rest-of-season-quarterback-rankings-for-week-13-175554736.html" class="_ys_1aqsz4n">QB</a>
+<a href="/fantasy/article/fantasy-football-justin-boones-rest-of-season-running-back-rankings-for-week-13-175552967.html" class="_ys_1aqsz4n">RB</a>
+<a href="/fantasy/article/fantasy-football-justin-boones-rest-of-season-wide-receiver-rankings-for-week-13-175549392.html" class="_ys_1aqsz4n">WR</a>
+<a href="/fantasy/article/fantasy-football-justin-boones-rest-of-season-tight-end-rankings-for-week-13-175547006.html" class="_ys_1aqsz4n">TE</a>
+"""
+
+
+def test_discover_position_urls_matches_new_rest_of_season_slug_format():
+    # Confirmed live 2026-12-03: Boone's article slugs moved from
+    # "trade-value-charts--...-breakdown-for-week-N" to
+    # "justin-boones-rest-of-season-<position>-rankings-for-week-N" --
+    # discovery must match both shapes.
+    session = FakeSession({
+        "https://sports.yahoo.com/author/justin-boone/": NEW_SLUG_AUTHOR_PAGE_HTML,
+    })
+    urls = discover_position_urls(week=13, session=session)
+    assert urls == {
+        "QB": "https://sports.yahoo.com/fantasy/article/fantasy-football-justin-boones-rest-of-season-quarterback-rankings-for-week-13-175554736.html",
+        "RB": "https://sports.yahoo.com/fantasy/article/fantasy-football-justin-boones-rest-of-season-running-back-rankings-for-week-13-175552967.html",
+        "WR": "https://sports.yahoo.com/fantasy/article/fantasy-football-justin-boones-rest-of-season-wide-receiver-rankings-for-week-13-175549392.html",
+        "TE": "https://sports.yahoo.com/fantasy/article/fantasy-football-justin-boones-rest-of-season-tight-end-rankings-for-week-13-175547006.html",
+    }
+
+
 RB_ONLY_AUTHOR_PAGE_HTML = """
 <a href="/fantasy/article/2026-trade-value-charts--justin-boones-fantasy-football-running-back-breakdown-for-week-1-193804763.html" class="_ys_1aqsz4n">RB</a>
 """
