@@ -20,6 +20,7 @@ import csv
 import json
 import os
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -47,6 +48,15 @@ ROS_RANKINGS_INT_COLS = {
 ROS_RANKINGS_FLOAT_COLS = {"projection", "floor_proj", "ceiling_proj", "ds_value"}
 
 CHUNK = 500
+
+# in_season_rankings is append-only and the site only ever reads the last
+# RECENT_PULL_DAYS=10 (site/src/lib/useWeeklyRows.ts) worth of it -- the full
+# history is already kept locally in rankings_long.csv (see src/paths.py),
+# which is what expert_eval and any multi-season analysis read from. Without
+# this, the table grows ~15-30k rows per pull and blew past the free-tier
+# 500 MB project cap by week 12 of the season. 30 days is a 3x buffer over
+# what the site actually needs.
+RANKINGS_RETENTION_DAYS = 30
 
 
 def _load_env_file(path: Path) -> None:
@@ -172,6 +182,25 @@ def _push_new_rows(
         return False
 
 
+def _prune_old_rankings(base_url: str, headers: dict) -> bool:
+    """Deletes in_season_rankings rows older than RANKINGS_RETENTION_DAYS.
+    Safe: the full history this would remove already lives in
+    rankings_long.csv, untouched by this. Returns True on success (or
+    nothing to do)."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=RANKINGS_RETENTION_DAYS)).isoformat()
+    try:
+        resp = requests.delete(
+            f"{base_url}/rest/v1/in_season_rankings",
+            headers=headers, params={"pulled_at": f"lt.{cutoff}"}, timeout=60,
+        )
+        resp.raise_for_status()
+        print(f"Pruned in_season_rankings rows older than {cutoff}.")
+        return True
+    except requests.RequestException as e:
+        print(f"WARNING: pruning old in_season_rankings rows failed: {e}")
+        return False
+
+
 def main() -> int:
     _load_env_file(BASE_DIR / ".env")
     base_url = os.environ.get("SUPABASE_URL")
@@ -195,6 +224,9 @@ def main() -> int:
         RANKINGS_CSV, "in_season_rankings", RANKINGS_INT_COLS, RANKINGS_FLOAT_COLS,
         state, "rankings_rows_pushed", base_url, headers,
     ):
+        any_failure = True
+
+    if not _prune_old_rankings(base_url, headers):
         any_failure = True
 
     if not _push_new_rows(

@@ -149,3 +149,37 @@ def test_push_new_rows_detects_watermark_exceeding_csv_length(tmp_path, monkeypa
 
     assert result is False
     assert insert_calls == []
+
+
+def test_prune_old_rankings_sends_delete_with_retention_cutoff(monkeypatch):
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+    def fake_delete(url, headers, params, timeout):
+        calls.append((url, headers, params))
+        return FakeResponse()
+
+    monkeypatch.setattr(mod.requests, "delete", fake_delete)
+
+    result = mod._prune_old_rankings("https://example.test", {"apikey": "x"})
+
+    assert result is True
+    assert len(calls) == 1
+    url, headers, params = calls[0]
+    assert url == "https://example.test/rest/v1/in_season_rankings"
+    assert headers == {"apikey": "x"}
+    assert params["pulled_at"].startswith("lt.")
+
+
+def test_prune_old_rankings_returns_false_on_request_failure(monkeypatch):
+    def fake_delete(url, headers, params, timeout):
+        raise requests.RequestException("boom")
+
+    monkeypatch.setattr(mod.requests, "delete", fake_delete)
+
+    result = mod._prune_old_rankings("https://example.test", {})
+
+    assert result is False
