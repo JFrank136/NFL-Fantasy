@@ -1,12 +1,11 @@
 // src/App.tsx
-import { useState } from 'react'
 import Sidebar from './components/Sidebar'
 import MobileNav from './components/MobileNav'
 import { Rankings, TradeValues, TradeAnalyzer, StartSit, AddDrop, MoversFallers, ExpertDisagreement, PlayerComparison, ExpertAccuracy } from './pages'
-import type { PageId } from './nav'
+import { usePageRoute } from './lib/usePageRoute'
 
 export default function App() {
-  const [page, setPage] = useState<PageId>('rankings')
+  const [page, setPage] = usePageRoute()
 
   return (
     <div className="md:flex min-h-screen">

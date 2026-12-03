@@ -25,10 +25,18 @@ export function useCurrentWeek(): CurrentWeekResult {
 
   useEffect(() => {
     let cancelled = false
+    // Querying the raw table directly (not the "_latest" view) with a
+    // recency floor: this runs on nearly every page load, and the view's
+    // DISTINCT ON has to dedupe boone+smythe's entire season of history --
+    // every week, not just the current one -- before it can even start
+    // sorting for the max. We only want a week number, not a deduped row
+    // set, so there's nothing for the view to buy us here.
+    const recentCutoff = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString()
     supabase
-      .from('in_season_rankings_latest')
+      .from('in_season_rankings')
       .select('week')
       .in('source', ['boone', 'smythe'])
+      .gte('pulled_at', recentCutoff)
       .order('week', { ascending: false })
       .limit(1)
       .then(({ data, error }) => {

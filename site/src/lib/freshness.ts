@@ -15,6 +15,25 @@
 //    these out so an old week's values don't get silently blended in or
 //    displayed as if they were current.
 
+/** Keeps one row per group: the one with the newest pulled_at. Used to dedupe
+ * a raw-table fetch down to the same shape a Supabase "_latest" DISTINCT ON
+ * view would have returned, when the view itself is too slow to query
+ * directly (see useWeeklyRows -- Draft Sharks snapshots every future week on
+ * every pull, so "week 13" alone can mean dozens of pulls going back to week
+ * 1, long before 13 was the current week). */
+export function latestPerGroup<T extends { pulled_at: string }>(
+  rows: T[],
+  groupKey: (row: T) => string,
+): T[] {
+  const latest = new Map<string, T>()
+  rows.forEach(r => {
+    const key = groupKey(r)
+    const cur = latest.get(key)
+    if (!cur || r.pulled_at > cur.pulled_at) latest.set(key, r)
+  })
+  return Array.from(latest.values())
+}
+
 /** Keeps only each group's rows from its own most recent pulled_at. Groups by
  * source unless `groupKey` says otherwise -- sources that publish each
  * position on a different day (Boone's trade-value charts) need

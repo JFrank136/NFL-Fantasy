@@ -7,7 +7,17 @@
 import { useEffect, useState } from 'react'
 import { supabase, fetchAllRows, type RankingLatestRow } from './supabase'
 import { aggregateWeeklyRanks, identityKey, normalizePosition, rescaleDraftSharksRanks, type AggregatedWeeklyRow } from './blend'
-import { dropStaleStragglers } from './freshness'
+import { dropStaleStragglers, latestPerGroup } from './freshness'
+
+// Draft Sharks publishes every future week's rankings on every pull (see
+// pull_week.py), so "week 13" has a pulled_at going back to whenever week 13
+// was still weeks away -- 74,000+ rows and counting by week 13, almost all
+// of them obsolete snapshots. in_season_rankings_latest's DISTINCT ON still
+// has to scan every one of those to find the newest, which is what was
+// timing out. A recency floor skips straight to the pulls that matter; it's
+// generous relative to the ~daily pull schedule so a missed day or two never
+// excludes a source's genuine latest pull.
+const RECENT_PULL_DAYS = 10
 import { useCurrentWeek } from './useCurrentWeek'
 import type { Scoring } from './useBlendedRos'
 
@@ -43,16 +53,20 @@ export function useWeeklyRows(scoring: Scoring): WeeklyRowsResult {
 
     // One week across all sources is ~1400 rows (DS alone includes DL/K/DST),
     // over PostgREST's 1000-row cap -- paginate or later players (e.g. a QB's
-    // DS row) silently drop out.
+    // DS row) silently drop out. Querying the raw table (not the "_latest"
+    // view -- see RECENT_PULL_DAYS above) with a pulled_at floor and deduping
+    // client-side keeps this page fast.
+    const recentCutoff = new Date(Date.now() - RECENT_PULL_DAYS * 24 * 60 * 60 * 1000).toISOString()
     fetchAllRows<RankingLatestRow>((from, to) =>
       supabase
-        .from('in_season_rankings_latest')
+        .from('in_season_rankings')
         .select('*')
         .eq('scoring', scoring)
         .eq('week', week)
         // Harmon/Pianowski/Winks are pulled for archival only -- keep them
         // out of this view until they're wired into the blend.
         .in('source', ['draftsharks', 'boone', 'smythe'])
+        .gte('pulled_at', recentCutoff)
         .order('id')
         .range(from, to),
     )
@@ -60,13 +74,16 @@ export function useWeeklyRows(scoring: Scoring): WeeklyRowsResult {
         if (cancelled) return
         if (error) { setError(error.message); setLoading(false); return }
 
-        // Drop stragglers left behind from an earlier pull: the "_latest"
-        // view serves each player their own latest row, so a player a
+        // One row per (source, player): the raw table can hold several
+        // recent pulls per player (one per day the pull ran), unlike
+        // "_latest" views which already serve just the newest.
+        const latest = latestPerGroup(data, r => `${r.source}|${r.canonical_name}`)
+        // Drop stragglers left behind from an earlier pull: a player a
         // source has since removed from its rankings (e.g. ruled out with
         // an injury) keeps showing that stale row forever otherwise -- seen
         // live with Draft Sharks still listing Jayden Daniels/Caleb
         // Williams a day after DS itself dropped them from week 3.
-        const rankingRows = dropStaleStragglers(data)
+        const rankingRows = dropStaleStragglers(latest)
         const byPlayer = new Map<string, RankingLatestRow[]>()
         rankingRows.forEach(r => {
           const key = identityKey(r.canonical_name, r.position)

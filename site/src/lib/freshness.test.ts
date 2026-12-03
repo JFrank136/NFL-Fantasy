@@ -1,5 +1,25 @@
 import { describe, it, expect } from 'vitest'
-import { dropStaleStragglers, onlyWeek, staleSources } from './freshness'
+import { dropStaleStragglers, latestPerGroup, onlyWeek, staleSources } from './freshness'
+
+describe('latestPerGroup', () => {
+  it('keeps the newest pulled_at row per group', () => {
+    const rows = [
+      { canonical_name: 'a', pulled_at: '2026-09-01T00:00:00Z', id: 'a-old' },
+      { canonical_name: 'a', pulled_at: '2026-12-01T00:00:00Z', id: 'a-new' },
+      { canonical_name: 'b', pulled_at: '2026-11-01T00:00:00Z', id: 'b-only' },
+    ]
+    const kept = latestPerGroup(rows, r => r.canonical_name)
+    expect(kept.map(r => r.id).sort()).toEqual(['a-new', 'b-only'])
+  })
+
+  it('is a no-op when every group already has one row', () => {
+    const rows = [
+      { canonical_name: 'a', pulled_at: '2026-09-01T00:00:00Z', id: 'a' },
+      { canonical_name: 'b', pulled_at: '2026-09-01T00:00:00Z', id: 'b' },
+    ]
+    expect(latestPerGroup(rows, r => r.canonical_name)).toEqual(rows)
+  })
+})
 
 describe('dropStaleStragglers', () => {
   it('keeps only each source\'s rows from its own most recent pulled_at', () => {
