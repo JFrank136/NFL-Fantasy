@@ -9,6 +9,12 @@ scrapers' checkmark prints don't crash on Windows). Output: exports/betting_info
 (not data/betting_info.csv, which is the old pick log). Weights are LAST5_WEIGHT /
 CBS_WEIGHT at the top of process_betting_info.py; --week only sets the week label.
 
+Note: `last5_yds.py` scrapes FFToday, which is behind a Cloudflare challenge. It drives
+undetected Chrome headed (off-screen; headless fails the challenge), restarts the browser
+if it dies, and only overwrites `data/last5_yds.csv` when all 8 stats succeed (otherwise
+exits nonzero and `run_all.py` stops).
+
+
 ## Prop value (projection vs. book lines)
 
 `run_all.py` also runs `props_lines.py` (Action Network pass/rush/rec yard and reception lines across

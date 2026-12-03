@@ -4,7 +4,7 @@ FFToday Fantasy Stats Scraper - Last 5 Weeks
 Scrapes position vs defense stats similar to CBS scraper
 """
 
-import requests
+from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 import csv
 import time
@@ -40,28 +40,60 @@ class FFTodayScraper:
     ]
     
     def __init__(self):
-        """Initialize the scraper"""
+        """Initialize the scraper (browser is started lazily on first fetch)"""
         self._page_cache = {}
-        self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        })
-    
+        self._failed = {}
+        self.driver = None
+
+    def _start_browser(self):
+        # FFToday sits behind a Cloudflare challenge that plain requests can't pass,
+        # so use the same stealth browser as cbs.py.
+        import undetected_chromedriver as uc
+        from cbs import installed_chrome_major
+        options = uc.ChromeOptions()
+        options.add_argument('--window-size=1920,1080')
+        # Headless is detected by Cloudflare here; run headed but off-screen.
+        options.add_argument('--window-position=-32000,-32000')
+        self.driver = uc.Chrome(options=options, version_main=installed_chrome_major())
+        self.driver.set_page_load_timeout(45)
+
+    def close(self):
+        if self.driver:
+            try:
+                self.driver.quit()
+            except Exception:
+                pass
+            self.driver = None
+
     def _fetch_page(self, pos_id: str, params: dict) -> str:
-        """Fetch a position page once (cached), backing off on 403 rate limiting."""
+        """Fetch a position page once (cached); a failed position fails fast on reuse."""
         if pos_id in self._page_cache:
             return self._page_cache[pos_id]
-        for wait in (0, 30, 60, 120):
-            if wait:
-                print(f"(403, waiting {wait}s) ", end='', flush=True)
-                time.sleep(wait)
-            response = self.session.get(self.BASE_URL, params=params, timeout=20)
-            if response.status_code != 403:
-                response.raise_for_status()
-                self._page_cache[pos_id] = response.text
-                time.sleep(5)
-                return response.text
-        response.raise_for_status()
+        if pos_id in self._failed:
+            raise RuntimeError(self._failed[pos_id])
+        last_err = None
+        for attempt in range(3):
+            try:
+                if self.driver is None:
+                    self._start_browser()
+                url = self.BASE_URL + '?' + urlencode(params)
+                self.driver.get(url)
+                # Wait for the Cloudflare challenge to clear and the stats table to render
+                for _ in range(20):
+                    html = self.driver.page_source
+                    if ' vs. ' in html:
+                        self._page_cache[pos_id] = html
+                        time.sleep(3)
+                        return html
+                    time.sleep(2)
+                raise RuntimeError("Cloudflare challenge did not clear / no stats table")
+            except Exception as e:
+                last_err = e
+                # Browser may have died mid-run; restart it and retry.
+                self.close()
+                time.sleep(3)
+        self._failed[pos_id] = str(last_err)
+        raise last_err
 
     def scrape_position_stats(self, position: str, col_idx: int) -> List[Tuple[str, float]]:
         """
@@ -160,6 +192,7 @@ class FFTodayScraper:
         print()
         
         all_rows = []
+        failed = 0
         
         for position, stat_name, col_idx in self.SCRAPE_CONFIG:
             data = self.scrape_position_stats(position, col_idx)
@@ -177,10 +210,15 @@ class FFTodayScraper:
                         print(f"  LEAST: {data[-1][0]} = {data[-1][1]}")
             else:
                 print(f"  ✗ Failed to get data")
+                failed += 1
             
             # Be polite to the server
             time.sleep(1)
         
+        if failed:
+            print(f"\n✗ {failed} stat(s) failed; keeping previous {output_file} untouched")
+            return False
+
         # Write to CSV
         if all_rows:
             output_path = Path(output_file)
@@ -202,18 +240,25 @@ class FFTodayScraper:
                 print(f"  {row[0]}, {row[1]}, {row[2]}, {row[3]}")
         else:
             print(f"\n✗ No data collected")
+            return False
+        return True
 
 def main():
     scraper = FFTodayScraper()
+    ok = False
     
     try:
-        scraper.scrape_all('data/last5_yds.csv')
+        ok = scraper.scrape_all('data/last5_yds.csv')
     except KeyboardInterrupt:
         print("\n\n✗ Interrupted by user")
     except Exception as e:
         print(f"\n✗ Error: {e}")
         import traceback
         traceback.print_exc()
+    finally:
+        scraper.close()
+    if not ok:
+        raise SystemExit(1)
 
 if __name__ == "__main__":
     main()
