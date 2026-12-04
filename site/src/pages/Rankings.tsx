@@ -51,8 +51,14 @@ function ScoringToggle({ value, onChange }: { value: Scoring; onChange: (s: Scor
 type RosTabRow = BlendedRosRow & { rosChange: number | null }
 /** Rank within the position filter currently applied (overall when ALL). */
 type RosDisplayRow = RosTabRow & { displayRank: number | null }
-/** aggregateRank is per position; displayRank is FLEX rank on the FLEX view. */
-type WeeklyDisplayRow = AggregatedWeeklyRow & { displayRank: number | null }
+/**
+ * aggregateRank is per position; displayRank is FLEX rank on the FLEX view.
+ * flexRank is the RB/WR/TE-wide rank, shown alongside the positional rank on
+ * a single RB/WR/TE filter so e.g. "RB18 vs RB19" also reads as "overall 43
+ * vs 72" -- QB/DST have no shared scale with anything else, so they never
+ * get one (see weeklyPool.ts).
+ */
+type WeeklyDisplayRow = AggregatedWeeklyRow & { displayRank: number | null; flexRank: number | null }
 
 type SortDir = 'asc' | 'desc'
 type ColumnType = 'string' | 'number'
@@ -145,6 +151,7 @@ const ROS_COLUMNS: ColumnDef<RosDisplayRow>[] = [
 const WEEKLY_COLUMNS: ColumnDef<WeeklyDisplayRow>[] = [
   { key: 'displayRank', label: 'Rank', type: 'number', required: true },
   { key: 'aggregateRank', label: 'Pos Rank', type: 'number' },
+  { key: 'flexRank', label: 'Overall', type: 'number' },
   { key: 'playerName', label: 'Player', type: 'string', required: true, sticky: true },
   { key: 'position', label: 'Pos', type: 'string' },
   { key: 'team', label: 'Team', type: 'string' },
@@ -227,9 +234,13 @@ export default function Rankings() {
 
   const rankedWeekly = useMemo<WeeklyDisplayRow[]>(() => {
     const scoped = weekly.rows.filter(r => matchesPosition(pos, r.position))
-    if (pos !== 'FLEX') return scoped.map(r => ({ ...r, displayRank: r.aggregateRank }))
-    const flex = computeFlexRanks(scoped, week)
-    return scoped.map(r => ({ ...r, displayRank: flex.get(identityKey(r.canonicalName, r.position)) ?? null }))
+    // Computed over the whole pool (not `scoped`) so a single RB/WR/TE filter
+    // still gets each player's true RB/WR/TE-wide rank, not one re-scoped to
+    // just that position.
+    const flex = computeFlexRanks(weekly.rows, week)
+    const flexRankFor = (r: AggregatedWeeklyRow) => flex.get(identityKey(r.canonicalName, r.position)) ?? null
+    if (pos !== 'FLEX') return scoped.map(r => ({ ...r, displayRank: r.aggregateRank, flexRank: flexRankFor(r) }))
+    return scoped.map(r => ({ ...r, displayRank: flexRankFor(r), flexRank: flexRankFor(r) }))
   }, [weekly.rows, pos, week])
 
   const matchesQuery = (name: string) => !query || name.toLowerCase().includes(query.toLowerCase())
@@ -248,12 +259,16 @@ export default function Rankings() {
   // the Pos column is redundant there; ALL and FLEX mix positions and still
   // need it.
   const posColRedundant = pos !== 'ALL' && pos !== 'FLEX'
+  // "Overall" (RB/WR/TE-wide rank) only adds something on a single RB/WR/TE
+  // filter -- QB/DST have no shared scale with anything else, and FLEX's own
+  // displayRank already *is* this rank, so showing it again there is redundant.
+  const flexColRedundant = !FLEX_POSITIONS.includes(pos)
   const rosCols = ROS_COLUMNS.filter(c => !(c.key === 'overallRank' && pos === 'ALL') && !(c.key === 'position' && posColRedundant) && !hiddenCols.has(c.key))
-  const weeklyCols = WEEKLY_COLUMNS.filter(c => !(c.key === 'aggregateRank' && pos !== 'FLEX') && !(c.key === 'position' && posColRedundant) && !hiddenCols.has(c.key))
+  const weeklyCols = WEEKLY_COLUMNS.filter(c => !(c.key === 'aggregateRank' && pos !== 'FLEX') && !(c.key === 'flexRank' && flexColRedundant) && !(c.key === 'position' && posColRedundant) && !hiddenCols.has(c.key))
   const rankLabel = pos === 'ALL' ? 'Rank' : `${pos} Rank`
   const labelFor = (key: string, label: string) => (key === 'displayRank' ? rankLabel : label)
   const pickable = (tab === 'ros' ? ROS_COLUMNS : WEEKLY_COLUMNS)
-    .filter(c => !c.required && !(c.key === 'overallRank' && pos === 'ALL') && !(c.key === 'aggregateRank' && pos !== 'FLEX') && !(c.key === 'position' && posColRedundant))
+    .filter(c => !c.required && !(c.key === 'overallRank' && pos === 'ALL') && !(c.key === 'aggregateRank' && pos !== 'FLEX') && !(c.key === 'flexRank' && flexColRedundant) && !(c.key === 'position' && posColRedundant))
     .map(c => ({ key: c.key as string, label: c.label }))
 
   const rosCell = (r: RosDisplayRow, key: string) => {
@@ -278,6 +293,7 @@ export default function Rankings() {
     switch (key) {
       case 'displayRank': return r.displayRank ?? ''
       case 'aggregateRank': return r.aggregateRank ?? ''
+      case 'flexRank': return r.flexRank ?? ''
       case 'playerName': return <PlayerNameCell playerKey={identityKey(r.canonicalName, r.position)} name={r.playerName} />
       case 'position': return r.position
       case 'team': return r.team ?? ''

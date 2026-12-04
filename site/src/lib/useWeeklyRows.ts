@@ -67,6 +67,12 @@ export function useWeeklyRows(scoring: Scoring): WeeklyRowsResult {
         // out of this view until they're wired into the blend.
         .in('source', ['draftsharks', 'boone', 'smythe'])
         .gte('pulled_at', recentCutoff)
+        // Ordering by `id` alone let Postgres gamble on a cheaper-looking
+        // pkey scan that sometimes had to walk 400k+ rows before finding a
+        // match (reproduced the "statement timeout" error) -- `pulled_at
+        // desc, id` matches in_season_rankings_week_filter_idx exactly, so
+        // there's no scan path left that looks like a shortcut.
+        .order('pulled_at', { ascending: false })
         .order('id')
         .range(from, to),
     )
